@@ -115,6 +115,11 @@ $cases=[ordered]@{
         Assert-Save (($found-join'|')-ceq(@($sources.Keys|Sort-Object)-join'|')) "continuity holds $($found-join', ')"
         foreach($name in $sources.Keys){Assert-Save ((Get-FileHash -LiteralPath (Join-Path $copy $name)).Hash-ceq(Get-FileHash -LiteralPath $sources[$name]).Hash) "hash $name"}
         Assert-Save ((@(Get-ChildItem -LiteralPath $f.Vault -Force).Name-join'|')-ceq'continuity') 'only continuity/ in the vault'})
+    readOnlyFolder=@('',{$f=New-SaveFixture 'readonlyfolder';$null=Invoke-Save $f $first;$kept=Join-Path $f.Vault 'continuity'
+        $folders=@(Get-Item -LiteralPath $kept -Force)+@(Get-ChildItem -LiteralPath $kept -Recurse -Force -Directory);Assert-Save ($folders.Count-gt1) 'the continuity copy has a sub-folder'
+        foreach($d in $folders){$d.Attributes=$d.Attributes-bor[IO.FileAttributes]::ReadOnly}
+        try{$null=Invoke-Save $f @{Operation='op 2'}}finally{Get-ChildItem -LiteralPath $f.Vault -Recurse -Force -Directory|ForEach-Object{$_.Attributes=$_.Attributes-band-bnot[IO.FileAttributes]::ReadOnly}}
+        Assert-Save ((@(Get-ChildItem -LiteralPath $f.Vault -Force).Name-join'|')-ceq'continuity') 'read-only folders in the old copy do not stop the next save'})
     readOnlyCopy=@('',{$f=New-SaveFixture 'readonly';$file=Join-Path $f.Work 'sx/locked.txt';[void][IO.Directory]::CreateDirectory((Split-Path $file -Parent))
         [IO.File]::WriteAllText($file,'git object');[IO.File]::SetAttributes($file,[IO.FileAttributes]::ReadOnly)
         try{$null=Invoke-Save $f $first;$null=Invoke-Save $f @{Operation='op 2'}}finally{[IO.File]::SetAttributes($file,[IO.FileAttributes]::Normal)}
@@ -233,6 +238,7 @@ try{
             moveRetry='Start-Sleep -Seconds 2'
             continuityMismatch='if($differ.Count){Remove-Copy $stage;throw "SAVE_CONTINUITY_MISMATCH: $($differ-join'', '')"}'
             readOnlyCopy='$_.IsReadOnly=$false'
+            readOnlyFolder='$_.Attributes=$_.Attributes-bxor[IO.FileAttributes]::ReadOnly'
             ledger='"tokens: $($tokens[-1])"';ledgerFailure='"TOKEN_LEDGER_SKIPPED: $($_.Exception.Message)"'
         }
         $folder=Join-Path $scratch 'mutants';[void][IO.Directory]::CreateDirectory($folder)

@@ -306,8 +306,11 @@ function Move-Folder([string]$From,[string]$To){
     }
 }
 if(!(Test-Path -LiteralPath $continuity)-and(Test-Path -LiteralPath $previous)){Move-Folder $previous $continuity}
-# Git object files copied from nested clones are read-only, and Directory.Delete refuses them (2026-11-07).
-function Remove-Copy([string]$Path){Get-ChildItem -LiteralPath $Path -Recurse -Force -File|Where-Object IsReadOnly|ForEach-Object{$_.IsReadOnly=$false};[IO.Directory]::Delete($Path,$true)}
+# Git object files copied from nested clones are read-only, and Directory.Delete refuses them (2026-11-07); OneDrive marks
+# the vault's folders read-only too, which Directory.Delete also refuses (2026-11-28, WS-054).
+function Remove-Copy([string]$Path){Get-ChildItem -LiteralPath $Path -Recurse -Force -File|Where-Object IsReadOnly|ForEach-Object{$_.IsReadOnly=$false}
+    @(Get-Item -LiteralPath $Path -Force)+@(Get-ChildItem -LiteralPath $Path -Recurse -Force -Directory)|Where-Object{$_.Attributes-band[IO.FileAttributes]::ReadOnly}|ForEach-Object{$_.Attributes=$_.Attributes-bxor[IO.FileAttributes]::ReadOnly}
+    [IO.Directory]::Delete($Path,$true)}
 foreach($path in $stage,$previous){if(Test-Path -LiteralPath $path){Remove-Copy $path}}
 foreach($copy in $copies){$target=Join-Path $stage $copy[0];[void][IO.Directory]::CreateDirectory((Split-Path $target -Parent));[IO.File]::Copy($copy[1],$target)}
 $differ=@(foreach($copy in $copies){if((Get-FileHash -LiteralPath $copy[1]).Hash-cne(Get-FileHash -LiteralPath (Join-Path $stage $copy[0])).Hash){$copy[0]}})
