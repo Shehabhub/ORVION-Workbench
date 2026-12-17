@@ -61,12 +61,13 @@ function Hide-Secret([string]$Line){  # the whole line masked; cut a snippet onl
 }
 
 function Open-Shared([string]$Path){[IO.File]::Open($Path,'Open','Read','ReadWrite,Delete')}  # live sessions hold their file open
+function Get-Chunk([long]$Most,[long]$Left){[int][Math]::Min($Most,$Left)}  # both long: Math.Min follows its first argument's type, and as Int32 fails past 2 GB
 function Test-Prefix([IO.Stream]$Source,[string]$Dst,[long]$Len){
     if($Source.Length-lt$Len){return $false};if(!$Len){return $true}
     $d=[IO.File]::Open($Dst,'Open','Read','ReadWrite')
     try{$Source.Position=0;$left=$Len
         while($left-gt0){
-        $n=[int][Math]::Min(1MB,$left);$a=New-Object byte[] $n;$b=New-Object byte[] $n
+        $n=Get-Chunk 1MB $left;$a=New-Object byte[] $n;$b=New-Object byte[] $n
         $got=0;while($got-lt$n){$r=$d.Read($a,$got,$n-$got);if(!$r){return $false};$got+=$r}
         $got=0;while($got-lt$n){$r=$Source.Read($b,$got,$n-$got);if(!$r){return $false};$got+=$r}
         if(![Linq.Enumerable]::SequenceEqual($a,$b)){return $false}
@@ -77,7 +78,7 @@ function Test-Prefix([IO.Stream]$Source,[string]$Dst,[long]$Len){
 function Find-LineEnd([IO.Stream]$Stream,[long]$Upto,[long]$Floor=0){  # the offset just after the last \n before $Upto (or $Floor)
     $pos=$Upto;$buf=New-Object byte[] 1MB
     while($pos-gt$Floor){
-        $n=[int][Math]::Min($buf.Length,$pos-$Floor);$Stream.Position=$pos-$n;$got=0
+        $n=Get-Chunk $buf.Length ($pos-$Floor);$Stream.Position=$pos-$n;$got=0
         while($got-lt$n){$r=$Stream.Read($buf,$got,$n-$got);if(!$r){break};$got+=$r}
         $i=[Array]::LastIndexOf($buf,[byte]10,$got-1);if($i-ge0){return $pos-$n+$i+1}
         $pos-=$n
@@ -99,17 +100,17 @@ function Copy-Grown([string]$Src,[string]$Dst){
         $have=if($d){$d.Length}else{-1}
         if($lines){  # a transcript grows: same history only if every archived byte still matches
             $same=$have-lt0-or(Test-Prefix $in $Dst $have)
-            $end=Find-LineEnd $in $in.Length $(if($same){[Math]::Max(0,$have)}else{0})  # a line still being written waits
+            $end=Find-LineEnd $in $in.Length $(if($same){[Math]::Max([long]0,$have)}else{0})  # a line still being written waits
         }else{  # an edited file (memory, meta): unchanged only if every byte is the same
             $end=$in.Length;$same=$have-lt0
             if($d){$in.Position=0;$sh=[Security.Cryptography.SHA256]::HashData($in);$dh=[Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes($Dst))
                 if([Linq.Enumerable]::SequenceEqual($sh,$dh)){[IO.File]::SetLastWriteTimeUtc($Dst,$s.LastWriteTimeUtc);return $false}}
         }
         if($have-ge0-and!$same){Move-Item -LiteralPath $Dst (Get-AsideName $Dst);$have=-1}  # changed other than by growth: keep the old copy beside
-        $from=[Math]::Max(0,$have);if($end-le$from){return $false}
+        $from=[Math]::Max([long]0,$have);if($end-le$from){return $false}
         $out=[IO.File]::Open($Dst,'OpenOrCreate','Write','Read')
         try{$out.SetLength($from);$out.Position=$from;$in.Position=$from;$left=$end-$from;$buf=New-Object byte[] 1MB
-            while($left-gt0){$r=$in.Read($buf,0,[int][Math]::Min($buf.Length,$left));if(!$r){break};$out.Write($buf,0,$r);$left-=$r};$out.Flush($true)}
+            while($left-gt0){$r=$in.Read($buf,0,(Get-Chunk $buf.Length $left));if(!$r){break};$out.Write($buf,0,$r);$left-=$r};$out.Flush($true)}
         finally{$out.Close()}
         if(!$lines){[IO.File]::SetLastWriteTimeUtc($Dst,$s.LastWriteTimeUtc)}
     }finally{$in.Close()}
@@ -181,7 +182,7 @@ function ConvertFrom-JsonText([string]$Text){  # a JSON string body as one reada
     $t=try{[string](ConvertFrom-Json ('"'+$Text.TrimEnd('\')+'"'))}catch{$Text}
     (($t-replace'\s+',' ').Trim())-replace'^(.{160}).+$','$1...'
 }
-function Get-HeadHash([string]$Path){$fs=Open-Shared $Path;try{$n=[int][Math]::Min(4096,$fs.Length);$b=New-Object byte[] $n;$null=$fs.Read($b,0,$n);[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($b))}finally{$fs.Close()}}
+function Get-HeadHash([string]$Path){$fs=Open-Shared $Path;try{$n=Get-Chunk 4096 $fs.Length;$b=New-Object byte[] $n;$null=$fs.Read($b,0,$n);[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($b))}finally{$fs.Close()}}
 function Read-MetaLine($Row,[string]$l,[string]$Client,$SpecCount,$SecretKind){
     $Row.lines++
     $t=[regex]::Match($l,'"timestamp":"([^"]+)"');if($t.Success){if(!$Row.start){$Row.start=$t.Groups[1].Value};$Row.end=$t.Groups[1].Value}
@@ -210,7 +211,7 @@ function Update-Meta($Row,[string]$Path,[string]$Client){
         $limit=Find-LineEnd $fs $fs.Length ([long]$Row.metaBytes)  # complete lines only: a partial tail is read once completed
         $pos=[long]$Row.metaBytes;$buf=New-Object byte[] 4MB;$carry=[IO.MemoryStream]::new()
         while($pos-lt$limit){
-            $fs.Position=$pos;$n=[int][Math]::Min($buf.Length,$limit-$pos);$got=0
+            $fs.Position=$pos;$n=Get-Chunk $buf.Length ($limit-$pos);$got=0
             while($got-lt$n){$r=$fs.Read($buf,$got,$n-$got);if(!$r){break};$got+=$r}
             $start=0
             for($i=[Array]::IndexOf($buf,[byte]10,0,$got);$i-ge0;$i=[Array]::IndexOf($buf,[byte]10,$start,$got-$start)){
@@ -258,7 +259,7 @@ $schema=5  # bump when Update-Meta learns a field: every row is then re-read onc
 function New-IndexRow([string]$Client,[string]$Id){
     [ordered]@{v=$schema;client=$Client;id=$Id;repo='';title='';firstPrompt='';lastPrompt='';cwd='';branch='';start='';end='';durationMin=0
         prompts=0;toolCalls=0;tools=@{};errors=0;compactions=0;subagents=0;subagentTasks=@();events=0;specs=@();specCounts=@{}
-        secretHits=0;secretNames=@();bytes=0;lines=0;raw='';sha256='';metaBytes=0;headHash=''}
+        secretHits=0;secretNames=@();bytes=0;lines=0;raw='';sha256='';metaBytes=[long]0;headHash=''}
 }
 function Update-Index{
     $old=@{};if(Test-Path $indexPath){foreach($l in [IO.File]::ReadAllLines($indexPath)){if($l){try{$o=$l|ConvertFrom-Json -AsHashtable -DateKind String;$old["$($o.client)/$($o.id)"]=$o}catch{Write-SyncError 'index.jsonl line' $_}}}}

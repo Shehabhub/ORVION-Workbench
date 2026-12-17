@@ -153,6 +153,7 @@ switch($Stage){
     if(Invoke-RepoGit @('status','--porcelain')){throw 'DIRTY_CHECKOUT'}
     if(Test-Path (Join-Path $r $ContractRel)){throw 'CONTRACT_EXISTS'}
     $text=[IO.File]::ReadAllText($cfg.Draft);$n=0
+    $bad=Get-InfeasibleCriteria $text;if($bad.Count){throw "CRITERION_NEVER_HOLDS_AT_COMPLETE $($bad-join'; ')"}
     foreach($m in [regex]::Matches($text,'\| `([^`]+)` \| `([0-9a-f]{40})` \|')){$n++
         $a=Invoke-RepoGit @('rev-parse',"HEAD:$($m.Groups[1].Value)");if($a-ne$m.Groups[2].Value){throw "ANCHOR_MISMATCH $($m.Groups[1].Value) $a"}}
     Write-Say "preconditions: sha256 $h = approved; blob $($cfg.Blob); HEAD=$head; origin/main=$om; clean; $n source anchors match"
@@ -183,12 +184,15 @@ switch($Stage){
     $alloc=(Invoke-RepoGit @('log','--diff-filter=A','--format=%h','--',$ContractRel));$appr=(Invoke-RepoGit @('rev-parse','--short=7','HEAD'))
     $t=Read-RepoText $r $ContractRel;$nl=Get-Newline $t;$t=Set-Status $t 'Approved' 'In Progress'
     $lines=@("- Step 1 Applied: native recorded Gate 1 evidence names this exact Draft's SHA-256; the baseline HEAD was $($cfg.Main) and every source anchor matched there; Draft allocated as $alloc and approved as $appr with APPROVAL_EVIDENCE: PASS.")
-    $i=1;foreach($f in $files.Keys){$i++;$lines+="- Step $i Applied: ``$f`` edited exactly as the step states; blob $($files[$f]) ($($num[$f]))."}
+    # A Delete step (apply-draft-steps WS-052) plans the null blob: logged as a deletion and proven absent from HEAD.
+    $gone='0'*40
+    $i=1;foreach($f in $files.Keys){$i++;$lines+=if($files[$f]-eq$gone){"- Step $i Applied: ``$f`` deleted exactly as the step states, after its baseline blob was verified ($($num[$f]))."}else{"- Step $i Applied: ``$f`` edited exactly as the step states; blob $($files[$f]) ($($num[$f]))."}}
     $lines+="- Step $($i+1) Applied: generator rerun, ``generate-ai-map.ps1 -Check`` exit 0, the staged change names only Write Scope paths. Every edit was applied literally from this contract's steps and its Git blob checked before commit. Fresh timed and watched Finish, independent Review, Complete and candidate binding remain.$holdNote"
     $e="### $(Get-Date -Format yyyy-MM-dd) — Implementation checkpoint (governed automation)${nl}${nl}Outcome: Complete (implementation steps; final verification pending)${nl}${nl}"+($lines-join$nl)
     $t=Add-StageEntry $t 'Execution Log' $e;$t=Set-Once $t "Resume Step: 1$nl" "Resume Step: DONE$nl" 'checkpoint';Write-RepoText $r $ContractRel $t
     Save-Commit "${Id}: implement the approved contract; Runtime Checkpoint DONE before timed Finish ($($cfg.Suffix))"|Out-Null
-    foreach($f in $files.Keys){if((Invoke-RepoGit @('rev-parse',"HEAD:$f"))-ne$files[$f]){throw "COMMITTED_BLOB_MISMATCH $f"}}
+    foreach($f in $files.Keys){if($files[$f]-eq$gone){if(@(Invoke-RepoGit @('ls-tree','--name-only','HEAD','--',$f)).Count){throw "COMMITTED_DELETE_MISSING $f"};continue}
+        if((Invoke-RepoGit @('rev-parse',"HEAD:$f"))-ne$files[$f]){throw "COMMITTED_BLOB_MISMATCH $f"}}
     Write-Say "implement stage end; $($files.Count) committed blobs verified"
 }
 'review'{
@@ -196,6 +200,16 @@ switch($Stage){
     $rc=Get-Content -Raw (Join-Path $r '.orvion-local-certification.json')|ConvertFrom-Json
     if($rc.cr-ne$Id-or$rc.result-ne'READY'-or$rc.finishHead-ne(Invoke-RepoGit @('rev-parse','HEAD'))){throw "RECEIPT_NOT_FRESH $($rc.cr) $($rc.result) $($rc.finishHead)"}
     $e=Get-Entry;if($e-notmatch'Verdict: Confirmed Complete'){throw 'NO_VERDICT'}
+    # A verdict never stands over a criterion that fails now or can never hold at Complete (SPEC-357 Review c8f2502
+    # confirmed over criterion 16). Keyed checks and the files Complete rewrites stay with the native Complete gate.
+    $ct=Read-RepoText $r $ContractRel;$bad=Get-InfeasibleCriteria $ct;if($bad.Count){throw "CRITERION_NEVER_HOLDS_AT_COMPLETE $($bad-join'; ')"}
+    $ac=[regex]::Match(($ct-replace"`r`n","`n"),'(?s)\n## Acceptance Criteria\n(.+?)\n## ').Groups[1].Value
+    foreach($m in [regex]::Matches($ac,'`check: (blob|has|lacks) (\S+) (?:"([^"]+)"|([0-9a-f]{40}))`')){
+        $k=$m.Groups[1].Value;$p=$m.Groups[2].Value;if($p.Contains('#')-or$p-in'_ORVION_CANONICAL/manifest.md','ai-map.json'){continue}
+        $text=@(Invoke-DraftGitText @('-C',$r,'show',"HEAD:$p"))-join"`n";if($LASTEXITCODE){throw "CRITERION_UNREADABLE_AT_REVIEW $p"}
+        $ok=switch($k){'blob'{(Invoke-RepoGit @('rev-parse',"HEAD:$p"))-ceq$m.Groups[4].Value}'has'{$text.Contains($m.Groups[3].Value)}'lacks'{-not$text.Contains($m.Groups[3].Value)}}
+        if(!$ok){throw "CRITERION_FAILS_AT_REVIEW $k $p"}
+    }
     $t=Read-RepoText $r $ContractRel;Write-RepoText $r $ContractRel (Add-StageEntry $t 'Verification Notes' $e)
     Save-Commit "${Id}: Review Confirmed Complete after fresh verification ($($cfg.Suffix))"|Out-Null
 }

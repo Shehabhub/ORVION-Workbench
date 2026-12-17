@@ -38,8 +38,9 @@ function Get-FileEdits([string]$Sb,[string]$f){
     $original=@(Invoke-DraftGitText @('-C',$Sb,'show',"HEAD:$f"));if($LASTEXITCODE){throw "BASELINE_READ_FAILED:$f"}
     $cur=[Collections.Generic.List[string]]::new([string[]]@($original-split"`r?`n"));$parts=@();$delta=0
     # Counted as apply-draft-steps.ps1 matches: a substring of the whole text, not whole lines (a block unique as lines
-    # matched 5 times as a substring, contract-A rehearsal 2026-10-20).
-    function Count-Block([string[]]$B){([regex]::Matches(($cur-join"`n"),[regex]::Escape($B-join"`n"))).Count}
+    # matched 5 times as a substring, contract-A rehearsal 2026-10-20). Git's output loses the final newline that the applier
+    # still searches, so it is put back: a last line plus an empty line passed here and failed there (SPEC-362).
+    function Count-Block([string[]]$B){([regex]::Matches((($cur-join"`n")+"`n"),[regex]::Escape($B-join"`n"))).Count}
     $diff=@(Invoke-DraftGitText @('-C',$Sb,'-c','core.autocrlf=true','diff','-U0','--no-color','--',$f));if($LASTEXITCODE){throw "DIFF_FAILED $f"}
     $i=0
     while($i-lt$diff.Count){
@@ -67,6 +68,16 @@ function Get-FileEdits([string]$Sb,[string]$f){
     }
     $parts
 }
+# The target repository's own range gate refuses these characters in an added line, and a later commit cannot repair a
+# range; the class is read from that gate, so the two cannot differ (SPEC-362: four literal U+FEFF reached the bind).
+function Assert-DraftCharacters([string]$Sb,[string]$File,[string]$Text){
+    $gate=Join-Path $Sb 'scripts/check_agent_continuity.ps1'
+    if(!(Test-Path -LiteralPath $gate -PathType Leaf)){return}
+    $class=[regex]::Match([IO.File]::ReadAllText($gate),"ProhibitedCharacter='([^']+)'").Groups[1].Value
+    if(!$class){throw 'GATE_CHARACTER_CLASS_UNREADABLE'}
+    $hit=[regex]::Match($Text,$class)
+    if($hit.Success){throw ("DRAFT_PROHIBITED_CHARACTER:{0} U+{1:X4}"-f$File,[int][char]$hit.Value[0])}
+}
 function Get-DraftFileStep([string]$Sb,[string]$File,[string]$Marker,[string]$What,[string]$ExpectedBlob){
     # the resume marker must be in the edited file, or a resumed run could never say Already Applied (wave-1 review, 2026-10-20)
     $path=Get-DraftTargetPath $Sb $File
@@ -82,6 +93,7 @@ function Get-DraftFileStep([string]$Sb,[string]$File,[string]$Marker,[string]$Wh
     if(!$listed.Count){
         $content=$raw-replace"`r`n","`n"
         if($content-match'(?m)^\s*```'){throw "CREATE_FENCE_UNSUPPORTED:$File"}
+        Assert-DraftCharacters $Sb $File $content
         $body="Check whether ``$File`` contains ``$Marker``; if so record Already Applied when its Git blob is $nb, and otherwise stop and report. Otherwise create this file with exactly the following UTF-8 content and one final newline ($What), and change nothing else:`n`n"
         return [pscustomobject]@{Text=$body+(Get-Fence @($content.Substring(0,$content.Length-1)-split"`n"))+"`n`n   The resulting file's Git blob is $nb.";Blob=$nb}
     }
@@ -89,5 +101,6 @@ function Get-DraftFileStep([string]$Sb,[string]$File,[string]$Marker,[string]$Wh
     $e=@(Get-FileEdits $Sb $File);if(!$e.Count){throw "NO_EDITS $File"}
     $body="Check whether ``$File`` contains ``$Marker``; if so record Already Applied when its Git blob is $nb, and otherwise stop and report. Otherwise make exactly $(if($e.Count-gt1){"these $($e.Count) edits"}else{'this one edit'}) ($What), each matched once, and change nothing else:`n`n"
     $n=0;foreach($p in $e){$n++;$body+="   $([char](96+$n))) $p`n`n"}
+    Assert-DraftCharacters $Sb $File $body
     [pscustomobject]@{Text=$body+"   The resulting file's Git blob is $nb.";Blob=$nb}
 }

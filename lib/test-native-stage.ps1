@@ -16,16 +16,17 @@ $savedGitGlobal=$env:GIT_CONFIG_GLOBAL;$savedGitNoSystem=$env:GIT_CONFIG_NOSYSTE
 $env:GIT_CONFIG_GLOBAL=Join-Path $tempRoot 'fixture.gitconfig';$env:GIT_CONFIG_NOSYSTEM='1'
 $savedTrailer=$env:ORVION_COMMIT_TRAILER;$env:ORVION_COMMIT_TRAILER=$null
 function Read-StageGit([string]$dir,[string[]]$arguments){$o=@(& git -C $dir @arguments 2>$null);if($LASTEXITCODE){throw 'STAGE_FIXTURE_GIT_FAILED'};$o}
-function New-StageFixture([string]$Name,[switch]$Outside,[switch]$RefuseBoot,[string]$Clause='',[string]$BootScript=''){
+function New-StageFixture([string]$Name,[switch]$Outside,[switch]$RefuseBoot,[string]$Clause='',[string]$BootScript='',[switch]$Delete){
     $dir=Join-Path $tempRoot $Name;[void][IO.Directory]::CreateDirectory($dir)
     $null=Read-StageGit $dir @('init','--quiet')
     foreach($pair in @(@('user.name','Stage Fixture'),@('user.email','fixture@invalid.local'),@('core.autocrlf','true'))){$null=Read-StageGit $dir @('config','--local',$pair[0],$pair[1])}
     foreach($part in 'scripts','changes','.githooks'){[void][IO.Directory]::CreateDirectory((Join-Path $dir $part))}
     [IO.File]::WriteAllText((Join-Path $dir 'a.txt'),"baseline`n")
-    [IO.File]::WriteAllText((Join-Path $dir '.gitignore'),".orvion-local-certification.json`n")
+    [IO.File]::WriteAllText((Join-Path $dir '.gitignore'),"# kept $([char]0x2014) UTF-8`n.orvion-local-certification.json`n")
     [IO.File]::WriteAllText((Join-Path $dir '.githooks/pre-commit'),"#!/bin/sh`nprintf '%s\n' hook >> .git/hook.calls`nif [ -f .git/hook-fail ] && [ `$(cat .git/hook-fail) -gt 0 ]; then echo `$((`$(cat .git/hook-fail)-1)) > .git/hook-fail; printf '%s\n' 'ORVION: BLOCKED' `"`$(cat .git/hook-code)`" 'SUBJECT: origin'; exit 1; fi`nexit 0`n")
     $native=@'
 param([switch]$Boot,[switch]$Gate,[string]$Root,[string]$BaseRef,[string]$HeadRef)
+# The character class of the real gates, which the Draft generator reads: $script:ProhibitedCharacter='[\x00-\x08\x0B\x0C\x0E-\x1F]'
 Add-Content (Join-Path $Root '.git/native.calls') $(if($Boot){'boot'}else{'gate'})
 __RESULT__
 '@
@@ -40,7 +41,9 @@ __RESULT__
     $wanted=Join-Path $dir 'new.txt';[IO.File]::WriteAllText($wanted,"stage-created-marker`n")
     $step=Get-DraftFileStep $dir 'new.txt' 'stage-created-marker' 'a counted disposable creation fixture'
     [IO.File]::Delete($wanted)
-    $target=if($Outside){'a.txt'}else{'new.txt'}
+    if($Delete){$step=[pscustomobject]@{Text='Delete `a.txt`, whose baseline Git blob is '+@(Read-StageGit $dir @('rev-parse','HEAD:a.txt'))[0]+'.';Blob='0'*40};$Clause="has .gitignore `"kept $([char]0x2014) UTF-8`""}
+    $target=if($Outside-or$Delete){'a.txt'}else{'new.txt'}
+    $kept=if($Delete){'new.txt'}else{'a.txt'}
     if(!$Clause){$Clause='blob new.txt '+$step.Blob}
     $body=@"
 # SPEC-1 toy transport fixture
@@ -59,7 +62,7 @@ __RESULT__
 
 ## Out of Scope
 
-- ``a.txt``
+- ``$kept``
 
 ## Implementation Steps
 
@@ -186,6 +189,12 @@ try{
     Assert-Stage 'an issue line the Draft names verbatim is accepted' ($accepted.Exit-eq0-and$accepted.Output-match'1 named line') $accepted.Output
     $absent=New-ApprovalFixture 'approval-absent-line' 'PASS';Set-ConsistencyKey $absent "SandboxConsistency='$staleLog';ConsistencyAccepted=@('STALE FRESHNESS METADATA: other.md')";$blocked=Invoke-StageFixture $absent -Stage approve
     Assert-Stage 'a named line absent from the log refuses' ($blocked.Exit-ne0-and$blocked.Output-match'CONSISTENCY_ACCEPTED_LINE_ABSENT'-and$blocked.Head-ceq$absent.Head) $blocked.Output
+    $pinned=New-ApprovalFixture 'approval-pinned' 'PASS'
+    [IO.File]::WriteAllText($pinned.Draft,[IO.File]::ReadAllText($pinned.Draft).Replace("check: blob new.txt $($pinned.Blob)","check: blob ai-map.json $($pinned.Blob)"))
+    $oldConfig=Import-PowerShellDataFile $pinned.Config;$pinnedBlob=@(Read-StageGit $pinned.Root @('hash-object','--path=changes/SPEC-1-probe.md','--',$pinned.Draft))[0]
+    [IO.File]::WriteAllText($pinned.Config,[IO.File]::ReadAllText($pinned.Config).Replace($oldConfig.Sha,(Get-FileHash -LiteralPath $pinned.Draft).Hash).Replace($oldConfig.Blob,$pinnedBlob))
+    $pinned.Head=@(Read-StageGit $pinned.Root @('rev-parse','HEAD'))[0];$blocked=Invoke-StageFixture $pinned -Stage approve
+    Assert-Stage 'approval refuses a criterion that Complete itself breaks, before allocation (SPEC-357)' ($blocked.Exit-ne0-and$blocked.Output-match'CRITERION_NEVER_HOLDS_AT_COMPLETE'-and$blocked.Head-ceq$pinned.Head-and!(Test-Path (Join-Path $pinned.Root 'changes/SPEC-1-probe.md'))) $blocked.Output
     $missing=New-ApprovalFixture 'approval-missing' 'UNREADABLE';$blocked=Invoke-StageFixture $missing -Stage approve
     Assert-Stage 'unreadable native approval evidence is not treated as approval success' ($blocked.Exit-ne0-and$blocked.Output-match'NATIVE_APPROVAL_EVIDENCE_UNREADABLE') $blocked.Output
     $reviewEntry=Join-Path $tempRoot 'review-entry.txt';[IO.File]::WriteAllText($reviewEntry,'Verdict: Confirmed Complete; counted stub fixture only')
@@ -215,6 +224,13 @@ try{
     [IO.File]::WriteAllText((Join-Path $wrong.Root 'new.txt'),"wrong content`n");$null=Read-StageGit $wrong.Root @('add','--','new.txt');$null=Read-StageGit $wrong.Root @('commit','--quiet','-m','toy failed criterion');Set-StubReceipt $wrong
     $bad=Invoke-StageFixture $wrong 'Test-ContractReview.ps1'
     Assert-Stage 'printed failed criterion is a nonzero observation even when stub native Gate returns success' ($bad.Exit-eq1-and$bad.Output-match'criterion blob new.txt: FAILS')
+    $wrongHead=@(Read-StageGit $wrong.Root @('rev-parse','HEAD'))[0];$blocked=Invoke-StageFixture $wrong -Stage review -Entry $reviewEntry
+    Assert-Stage 'a Confirmed verdict never stands over a criterion that fails at HEAD' ($blocked.Exit-ne0-and$blocked.Output-match'CRITERION_FAILS_AT_REVIEW blob new.txt'-and$blocked.Head-ceq$wrongHead) $blocked.Output
+    $deleted=New-StageFixture deleted -Delete;$done=Invoke-StageFixture $deleted
+    Assert-Stage 'a Delete step commits the deletion and is logged as one, not as an edit with a null blob' ($done.Exit-eq0-and!@(Read-StageGit $deleted.Root @('ls-tree','--name-only','HEAD','--','a.txt')).Count-and[IO.File]::ReadAllText((Join-Path $deleted.Root 'changes/SPEC-1-probe.md')).Contains('`a.txt` deleted exactly as the step states, after its baseline blob was verified (0 insertions, 1 deletions)')) $done.Output
+    Set-StubReceipt $deleted;$savedEncoding=[Console]::OutputEncoding
+    try{[Console]::OutputEncoding=[Text.Encoding]::GetEncoding(437);$done=Invoke-StageFixture $deleted -Stage review -Entry $reviewEntry}finally{[Console]::OutputEncoding=$savedEncoding}
+    Assert-Stage 'a criterion with non-ASCII text is judged by the UTF-8 bytes of the file under a CP437 console' ($done.Exit-eq0-and@(Read-StageGit $deleted.Root @('log','-1','--format=%s'))[0]-match'Review Confirmed Complete') $done.Output
     $forbidden=New-StageFixture forbidden;$result=Invoke-StageFixture $forbidden;if($result.Exit){throw 'STAGE_SCOPE_NEGATIVE_FIXTURE_NOT_VALID'}
     [IO.File]::WriteAllText((Join-Path $forbidden.Root 'a.txt'),"forbidden change`n");$null=Read-StageGit $forbidden.Root @('add','--','a.txt');$null=Read-StageGit $forbidden.Root @('commit','--quiet','-m','toy forbidden write');Set-StubReceipt $forbidden
     $bad=Invoke-StageFixture $forbidden 'Test-ContractReview.ps1'

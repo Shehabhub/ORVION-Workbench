@@ -26,6 +26,13 @@ function Set-ManifestLine([string]$Root,[string]$Key,[string]$Value){
     if($m.Count-ne1){throw "MANIFEST_LINE_COUNT:$Key"}
     Write-RepoText $Root $manifestRel ($t.Remove($m[0].Index,$m[0].Length).Insert($m[0].Index,"${Key}: $Value"))
 }
+# Complete rewrites the manifest and regenerates ai-map.json, so a criterion that pins either blob can never hold at
+# Complete (SPEC-357 criterion 16, 2026-12-12: a repeat of event draft-pins-blob-of-file-later-step-edits). Returns the
+# offending Acceptance Criteria checks; the rehearsal, approve and review refuse on any.
+function Get-InfeasibleCriteria([string]$Text){
+    $ac=[regex]::Match(($Text-replace"`r`n","`n"),'(?s)\n## Acceptance Criteria\n(.+?)\n## ').Groups[1].Value
+    @([regex]::Matches($ac,'`check: blob (_ORVION_CANONICAL/manifest\.md|ai-map\.json) [0-9a-f]{40}`')|ForEach-Object{$_.Value})
+}
 # Issues in a native repository-consistency log beyond those a sandbox may lawfully show. The total comes from the log's
 # own final line (bare, or with the Run-Timed prefix); an undeployed target fails Check 19 (RECOVER-1), which the native script counts as exactly one issue
 # however many ledger lines it prints; each $Accepted line must appear verbatim and accepts one more. SPEC-323 r2 and

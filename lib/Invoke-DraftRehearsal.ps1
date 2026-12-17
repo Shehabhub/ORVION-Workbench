@@ -15,6 +15,7 @@ $Ev=$EvidenceDir
 $cfg=@{platinum=@{Auth='C:\Users\My Lab\Documents\GitHub\CRM';Url='https://github.com/PlatPlusHub/CRM.git';User='PlatPlusHub';Mail='platplustours@gmail.com'}
        founder=@{Auth='C:\Users\My Lab\Documents\GitHub\ORVION';Url='https://github.com/Shehabhub/ORVION.git';User='Shehabhub';Mail='shehab.nim@gmail.com'}}[$Repo]
 $Name="rig-$Repo";$Rel="changes/$Id-$Slug.md"
+$bad=Get-InfeasibleCriteria ([IO.File]::ReadAllText($DraftFile));if($bad.Count){throw "CRITERION_NEVER_HOLDS_AT_COMPLETE $($bad-join'; ')"}
 # The files the Draft's own steps change, read from the Draft.
 $Changed=@([regex]::Matches(([IO.File]::ReadAllText($DraftFile)-replace"`r`n","`n"),'(?m)^\d+\. Check whether `([^`]+)` contains')|ForEach-Object{$_.Groups[1].Value});if(!$Changed.Count){throw 'NO_FILE_STEPS'}
 $c=Join-Path $Ev $Name;$log=Join-Path $Ev "$Name.log";$noHooks=Join-Path $Ev 'no-hooks'

@@ -53,4 +53,16 @@ try{
     $out=& pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Invoke-ContractStage.ps1') -Config $cfg -Stage complete 2>&1|Out-String;$code=$LASTEXITCODE
     Test-Case 'T4 the executor refuses instead of reading a clean checkout' ($code-ne0-and$out-match'git status --porcelain failed') ($out.Trim()-split"`n"|Select-Object -Last 3)
 }finally{Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue;Remove-Item -LiteralPath $cfg,(Join-Path ([IO.Path]::GetTempPath()) 'SPEC-0-lifecycle.log') -Force -ErrorAction SilentlyContinue}
+# 5. A criterion that pins the manifest or ai-map blob never holds at Complete (SPEC-357 criterion 16, 2026-12-12).
+$ac="# X`n`n## Acceptance Criteria`n`n- [ ] Pins. ``check: blob _ORVION_CANONICAL/manifest.md $('0'*40)```n- [ ] Ok. ``check: has a.md ""x""```n`n## Execution Log`n"
+Test-Case 'T5 a manifest blob pin is refused' ((Get-InfeasibleCriteria $ac).Count-eq1)
+Test-Case 'T5 an ai-map blob pin is refused' ((Get-InfeasibleCriteria ($ac-replace'_ORVION_CANONICAL/manifest\.md','ai-map.json')).Count-eq1)
+Test-Case 'T5 has checks and other blob pins pass' ((Get-InfeasibleCriteria ($ac-replace'_ORVION_CANONICAL/manifest\.md','a.md')).Count-eq0)
+Test-Case 'T5 a pin outside Acceptance Criteria is not judged' ((Get-InfeasibleCriteria ($ac-replace'## Acceptance Criteria','## Steps')).Count-eq0)
+# The rehearsal refuses such a Draft before it clones anything; without the refusal this Draft stops later, at NO_FILE_STEPS.
+$pinDraft=Join-Path ([IO.Path]::GetTempPath()) "orvion-pin-$([guid]::NewGuid().ToString('N').Substring(0,8)).md"
+try{[IO.File]::WriteAllText($pinDraft,$ac)
+    $out=& pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Invoke-DraftRehearsal.ps1') -Repo platinum -Base ('0'*40) -Id SPEC-0 -Slug x -DraftFile $pinDraft -EvidenceDir ([IO.Path]::GetTempPath()) 2>&1|Out-String;$code=$LASTEXITCODE
+    Test-Case 'T5 the rehearsal refuses the pin before it clones' ($code-ne0-and$out-match'CRITERION_NEVER_HOLDS_AT_COMPLETE') ($out.Trim()-split"`n"|Select-Object -Last 3)
+}finally{Remove-Item -LiteralPath $pinDraft -Force -ErrorAction SilentlyContinue}
 "FAILCLOSED CHECK: $fail failed";exit $fail

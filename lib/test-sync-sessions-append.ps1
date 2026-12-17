@@ -1,5 +1,5 @@
 # Self-check for Sync-Sessions.ps1's continuous archive: partial lines wait, growth appends, a killed append is
-# completed, a rewritten source keeps the old copy, and the incremental index equals a full read.
+# completed, a rewritten source keeps the old copy, the incremental index equals a full read, and a transcript past 2 GB grows.
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'remove-owned.ps1')
 $t=Join-Path ([IO.Path]::GetTempPath()) "orvion-synctest-$([guid]::NewGuid().ToString('N').Substring(0,6))";New-Item -ItemType Directory $t|Out-Null
@@ -36,5 +36,16 @@ try{
     Write-Bytes $src "{`"rewritten`":true}`n"
     $null=Copy-Grown $src $dst
     Assert-That 'rewritten source keeps the old copy beside' ([IO.File]::ReadAllText($dst)-ceq"{`"rewritten`":true}`n"-and@(Get-ChildItem (Split-Path $dst) -Filter 'dst.replaced-*').Count-eq1)
+    # A transcript past 2 GB (2026-12-04 to 12-16: every pass failed on it). Sparse files: the length is real, the disk use is not.
+    $big=Join-Path $t 'big.jsonl';$bigCopy=Join-Path $t 'a\big.jsonl';$past=[long][int]::MaxValue+9
+    foreach($f in $big,$bigCopy){$s=[IO.File]::Create($f);try{$null=fsutil sparse setflag $f 2>&1;$s.SetLength($past);$s.Position=$past-1;$s.WriteByte(10)}finally{$s.Close()}}
+    Write-Bytes $big "{`"n`":1}`n" -Append
+    $copiedPast=try{Copy-Grown $big $bigCopy}catch{"$_"}
+    Assert-That "a transcript past 2 GB still grows ($copiedPast)" ($copiedPast-is[bool]-and$copiedPast-and(Get-Item $bigCopy).Length-eq$past+8)
+    $s=Open-Shared $big;try{$ends=try{Find-LineEnd $s $past}catch{"$_"}}finally{$s.Close()};$headPast=try{Get-HeadHash $big}catch{"$_"}
+    Assert-That 'line end and head are read past 2 GB' ($ends-eq$past-and$headPast-match'^[0-9A-F]{64}$')
+    $row=New-IndexRow 'claude' 'big';$long=$row.metaBytes-is[long];$row.metaBytes=$past;Update-Meta $row $bigCopy 'claude'
+    Assert-That 'the index position stays a whole number past 2 GB' ($long-and$row.lines-eq1-and($row|ConvertTo-Json -Depth 3)-match"`"metaBytes`": $($past+8),")
+    Assert-That 'every read size comes from Get-Chunk' ((Get-Chunk 1MB 5GB)-eq1MB-and(Get-Chunk 4096 7)-eq7-and[regex]::Matches([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Sync-Sessions.ps1')),'\[Math\]::Min\(').Count-eq1)
 }finally{$null=Remove-OrvionOwnedTree -Path $t -AllowedRoots @([IO.Path]::GetTempPath())}
 if($fail){throw "SYNC_SELFCHECK_FAILED $fail"};'SYNC_SELFCHECK PASS'

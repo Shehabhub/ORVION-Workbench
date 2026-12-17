@@ -125,6 +125,25 @@ function Test-PointerCases{
     $x=& $run @('-Preview','-PointerContract','changes/WS-9.md')
     Assert-DraftCase 'two None lines are refused' ($x.Code-ne0-and$x.Text-match'POINTER_NONE_COUNT:2') $x.Text
 }
+# The target repository's range gate owns the refused characters; a repository without that gate has no such class.
+function Test-CharacterCases{
+    $bom=[string][char]0xFEFF;$class='[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\uFEFF]'
+    foreach($case in @(@('gate',"`$script:ProhibitedCharacter='$class'`n",'DRAFT_PROHIBITED_CHARACTER:'),@('gate-unreadable',"none`n",'GATE_CHARACTER_CLASS_UNREADABLE'),@('no-gate','',''))){
+        $r=Join-Path $root "characters-$($case[0])";New-Item -ItemType Directory -Force (Join-Path $r 'scripts')|Out-Null
+        git -C $r init -q;git -C $r config core.autocrlf false
+        [IO.File]::WriteAllText("$r\f.txt","MARK`nold`n");if($case[1]){[IO.File]::WriteAllText("$r\scripts\check_agent_continuity.ps1",$case[1])}
+        git -C $r add .;git -C $r -c user.name=t -c user.email=t@t commit -qm base
+        [IO.File]::WriteAllText("$r\f.txt","MARK`na$($bom)b`n");[IO.File]::WriteAllText("$r\new.txt","MARK`na$([char]0x1B)b`n")
+        foreach($f in 'f.txt','new.txt'){
+            $said=try{[void](Get-DraftFileStep $r $f 'MARK' 'characters');''}catch{$_.Exception.Message}
+            Assert-DraftCase "characters $($case[0]) $f" $(if($case[2]){$said.StartsWith($case[2])}else{$said-ceq''}) $said
+        }
+        if($case[0]-ceq'gate'){
+            [IO.File]::WriteAllText("$r\f.txt","MARK`nclean`ttext`n")
+            Assert-DraftCase 'characters gate passes clean text' ((Get-DraftFileStep $r 'f.txt' 'MARK' 'characters').Text.Contains('clean'))
+        }
+    }
+}
 # WS-052: a Delete step removes a file only while it holds the declared baseline blob, preflighted with every other step.
 function Test-DeleteCases{
     $r=Join-Path $root 'delete';New-Item -ItemType Directory -Force (Join-Path $r 'docs')|Out-Null
@@ -166,6 +185,9 @@ try{
         Test-Case 'non-ascii-anchor-cp437' "MARK`nfirst $dash anchor`nsecond`n" "MARK`nfirst $dash anchor`ninserted $dash line`nsecond`n"
         Assert-DraftCase 'the caller''s console encoding is restored' ([Console]::OutputEncoding.CodePage-eq437)
     }finally{[Console]::OutputEncoding=$savedEncoding}
+    # SPEC-362: "}" plus an empty line also occurs at the end of the file, where only the applier saw its final newline.
+    Test-Case 'anchor-repeated-at-the-final-newline' "MARK`n}`n`nx`n}`n" "MARK`n}`n`nnew`nx`n}`n"
+    Test-CharacterCases
     Test-CreationCases
     Test-PointerCases
     Test-DeleteCases

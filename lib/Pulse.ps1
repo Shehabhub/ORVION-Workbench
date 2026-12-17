@@ -64,7 +64,9 @@ $timed=@($procs|Where-Object{$_.CommandLine-match'run_timed\.ps1'}|ForEach-Objec
     "pid $($_.ProcessId)$(if($log){" $log"})$(if($last){": $($last.Substring(0,[Math]::Min(80,$last.Length)))"})"})
 $os=Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
 if(!$os-or$null-eq$os.FreePhysicalMemory-or$null-eq$os.FreeVirtualMemory){throw 'host evidence unavailable'}
-"running  archiver $(if($follow){"following (pid $($follow[0].ProcessId))"}else{'NOT running (start a session or: Sync-Sessions.ps1 -Follow)'}); timed runs: $(if($timed){$timed-join' | '}else{'none'}); host: $([math]::Round($os.FreePhysicalMemory/1MB,1)) GB free, commit headroom $([math]::Round($os.FreeVirtualMemory/1MB,1)) GB"
+$syncLog=Join-Path $Root 'work\sync-errors.log'  # a running archiver can still fail every pass (2026-12-04 to 12-16, unseen)
+$syncFailed=if((Test-Path -LiteralPath $syncLog)-and(Get-Item -LiteralPath $syncLog).Length){"; archiver FAILING: $([IO.File]::ReadAllLines($syncLog).Count) failure(s) in work\sync-errors.log, last $([IO.File]::GetLastWriteTimeUtc($syncLog).ToString('yyyy-MM-dd HH:mm')) UTC"}
+"running  archiver $(if($follow){"following (pid $($follow[0].ProcessId))"}else{'NOT running (start a session or: Sync-Sessions.ps1 -Follow)'})$syncFailed; timed runs: $(if($timed){$timed-join' | '}else{'none'}); host: $([math]::Round($os.FreePhysicalMemory/1MB,1)) GB free, commit headroom $([math]::Round($os.FreeVirtualMemory/1MB,1)) GB"
 }catch{$pulseUnreadable=$true;'running  UNREADABLE (process/host discovery failed)'}
 # One journal read/classifier: inherited assignment and unreadable evidence are Coordinator-owned.
 $pulseSnapshot=$null

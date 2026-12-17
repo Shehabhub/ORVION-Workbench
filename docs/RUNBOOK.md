@@ -184,6 +184,9 @@ Before asking, use what the owner already settled:
 - Docker (owner 2026-11-14): start or stop only the project-owned stack an already approved operation needs, by that
   product's own commands (DEC-08), leaving unrelated containers and services as they are. Never prune, delete
   volumes, reset destructively or touch another project; nothing here is a standing privilege beyond that.
+  Owner 2026-12-05: when no step needs the stack, stop it to free host memory (from the CRM repository,
+  `npx supabase stop`, which keeps the data volumes; never `--no-backup`), and start it again with `npx supabase start`
+  before a step needs it. The containers are recreated, the data stays. Why: the 16 GB host starved the FE-6 S5 gate.
 
 ## 10. Workstream end
 

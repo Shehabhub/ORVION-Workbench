@@ -159,6 +159,10 @@ try{
     if($RuntimeProbeOnly){if($pulseFailures){throw 'PULSE_RUNTIME_PROBE_FAILED'};$pulseCompleted=$true;'PULSE_RUNTIME_PROBE PASS';return}
     Set-PulseFixtureEvents @()
     $pulseObserved=Invoke-PulseCheck
+    Assert-PulseCheck 'an archiver without logged failures says nothing about them' ($pulseObserved.Text-notmatch'archiver FAILING') $pulseObserved.Text
+    $pulseSyncLog=Join-Path $pulseFixture 'work/sync-errors.log';[void][IO.Directory]::CreateDirectory((Split-Path $pulseSyncLog));[IO.File]::WriteAllText($pulseSyncLog,"one`ntwo`n")
+    $pulseFailing=Invoke-PulseCheck;[IO.File]::Delete($pulseSyncLog)
+    Assert-PulseCheck 'logged archiver failures are shown with their count' ($pulseFailing.Exit-eq0-and$pulseFailing.Text-match'(?m)^running .*archiver FAILING: 2 failure\(s\)') $pulseFailing.Text
     Assert-PulseCheck 'explicit empty journal and readable synchronized repository are valid' ($pulseObserved.Exit-eq0-and$pulseObserved.Text-match'waiting  on the owner: 0'-and$pulseObserved.Text-match'clean, 0 ahead / 0 behind') $pulseObserved.Text
     [IO.File]::WriteAllText($pulseJournal,'{"torn')
     $pulseObserved=Invoke-PulseCheck
