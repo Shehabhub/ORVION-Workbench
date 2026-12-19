@@ -2,8 +2,8 @@
 
 ## Status
 
-[x] Draft
-[ ] Approved
+[ ] Draft
+[x] Approved
 [ ] In Progress
 [ ] Complete
 [ ] Cancelled
@@ -499,6 +499,13 @@ Recovery Attempt: 0
 ## Execution Log
 
 Append only. No approval, execution-root binding or receipt is claimed. At actual approval add exactly one Approved Draft, Approved SHA256, Owner Evidence, Owner Evidence SHA256 and Execution Root line using actual immutable identities. Owner evidence must name the approved digest and execution root. For original execution append exactly one Sandbox Receipt and Sandbox Receipt SHA256 for the matching successful schema2 sandbox artifact. A delegated decision needs actual live owner delegation and is labelled delegated. Never invent human confirmation or approval.
+Approved Draft: C:\Users\My Lab\Documents\GitHub\ORVION-Workbench\data\records\WS-056\assurance\V3\DRAFT.md
+Approved SHA256: 4A5C20DFBFDEC2BAFED46BAA47DC9496462418A15F65BA45B97FD102A77ABB8C
+Owner Evidence: C:\Users\My Lab\Documents\GitHub\ORVION-Workbench\data\records\WS-056\gate\GATE1-WS056-V3-ORIGINAL-DELEGATED.md
+Owner Evidence SHA256: C298E9EF3C27852263CA494E6D33B89C5B8331B30F7D194EA81986ED043CFDDB
+Execution Root: C:\Users\My Lab\Documents\GitHub\ORVION-Workbench
+Sandbox Receipt: C:\Users\My Lab\Documents\GitHub\ORVION-Workbench-temporary\sb\W56\runtime\sandbox\own-finish-receipt.json
+Sandbox Receipt SHA256: AA022D69F9CC7EA74FC9A908B62E3FCBA337959E6CFD022707E427ACFF1F53CB
 
 ## Verification Notes
 
