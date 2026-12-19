@@ -492,7 +492,7 @@ Apply the literal file steps with the accepted baseline lib/apply-draft-steps.ps
 
 ## Runtime Checkpoint
 
-Resume Step: 1
+Resume Step: DONE
 Blocker: None
 Recovery Attempt: 0
 
@@ -506,6 +506,7 @@ Owner Evidence SHA256: C298E9EF3C27852263CA494E6D33B89C5B8331B30F7D194EA81986ED0
 Execution Root: C:\Users\My Lab\Documents\GitHub\ORVION-Workbench
 Sandbox Receipt: C:\Users\My Lab\Documents\GitHub\ORVION-Workbench-temporary\sb\W56\runtime\sandbox\own-finish-receipt.json
 Sandbox Receipt SHA256: AA022D69F9CC7EA74FC9A908B62E3FCBA337959E6CFD022707E427ACFF1F53CB
+Original exact declared outputs (10 file steps) applied by accepted native Execute; fresh own Finish and Review/Complete remain required. Other protected roots unchanged. Controller: the baseline lib/Invoke-ContractLifecycle.ps1 of 0104f8a (SHA256 B10AF598), unchanged by this contract and run in place by both roles, checked by Run-Stage before each stage; the judge and native Workbench.ps1 keep every authority.
 
 ## Verification Notes
 

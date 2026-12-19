@@ -38,12 +38,12 @@ Rules: added only through lib/Organize.ps1 or by the tool named in Reader.
 | WS-052/ | records | Summary of WS-052 delete step and live state route | agents, the owner | 2026-11-28 |
 | WS-053/ | records | Summary of WS-053 handoff retirement and recovery move | agents, the owner | 2026-11-28 |
 | WS-054/ | records | Summary of WS-054 save state read only folders | agents, the owner | 2026-12-16 |
+| WS-055/ | records | Summary of WS-055 stage refusals and draft step checks | agents, the owner | 2026-12-19 |
 <!-- /organize:contents -->
 
 <!-- organize:changes (last 10 rows of docs/history/LOG.tsv for this folder; generated) -->
 | UTC | Action | From | To | Reason |
 | --- | --- | --- | --- | --- |
-| 2026-11-25T21:23:17Z | new | - | records/WS-045 | WS-050 WS-045 summary |
 | 2026-11-25T21:23:18Z | new | - | records/WS-046 | WS-050 WS-046 summary |
 | 2026-11-25T21:23:19Z | new | - | records/WS-047 | WS-050 WS-047 summary |
 | 2026-11-25T21:23:20Z | new | - | records/WS-048 | WS-050 WS-048 summary |
@@ -53,6 +53,7 @@ Rules: added only through lib/Organize.ps1 or by the tool named in Reader.
 | 2026-11-28T08:03:13Z | new | - | records/WS-052 | WS-053 WS-052 summary |
 | 2026-11-28T17:35:27Z | new | - | records/WS-053 | WS-054 WS-053 summary |
 | 2026-12-16T12:52:50Z | new | - | records/WS-054 | WS-055 WS-054 summary |
+| 2026-12-19T00:57:21Z | new | - | records/WS-055 | WS-056 WS-055 summary |
 <!-- /organize:changes -->
 
 ## Reading a summary
@@ -95,3 +96,4 @@ reason. Not listed: test outputs of designed refusals, mutants, tools, start mar
 - [WS-052/README.md](WS-052/README.md)
 - [WS-053/README.md](WS-053/README.md)
 - [WS-054/README.md](WS-054/README.md)
+- [WS-055/README.md](WS-055/README.md)

@@ -59,6 +59,7 @@ Rules: `WS-0NN-<slug>.md`, allocated and changed only through the native lifecyc
 | WS-053-handoff-retirement-and-recovery-move.md | contracts | Workbench Change Request - WS-053 | - | - |
 | WS-054-save-state-read-only-folders.md | contracts | Workbench Change Request - WS-054 | - | - |
 | WS-055-stage-refusals-and-draft-step-checks.md | contracts | Workbench Change Request - WS-055 | - | - |
+| WS-056-slim-sessions-archive.md | contracts | Workbench Change Request - WS-056 | - | - |
 <!-- /organize:contents -->
 
 <!-- organize:changes (last 10 rows of docs/history/LOG.tsv for this folder; generated) -->

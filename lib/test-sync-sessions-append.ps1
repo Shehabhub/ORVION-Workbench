@@ -1,5 +1,6 @@
 # Self-check for Sync-Sessions.ps1's continuous archive: partial lines wait, growth appends, a killed append is
-# completed, a rewritten source keeps the old copy, the incremental index equals a full read, and a transcript past 2 GB grows.
+# completed, a rewritten source keeps the old copy, the incremental index equals a full read, a transcript past 2 GB grows,
+# and a pass leaves out .record files and a source deleted mid-pass (WS-056).
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'remove-owned.ps1')
 $t=Join-Path ([IO.Path]::GetTempPath()) "orvion-synctest-$([guid]::NewGuid().ToString('N').Substring(0,6))";New-Item -ItemType Directory $t|Out-Null
@@ -46,6 +47,14 @@ try{
     Assert-That 'line end and head are read past 2 GB' ($ends-eq$past-and$headPast-match'^[0-9A-F]{64}$')
     $row=New-IndexRow 'claude' 'big';$long=$row.metaBytes-is[long];$row.metaBytes=$past;Update-Meta $row $bigCopy 'claude'
     Assert-That 'the index position stays a whole number past 2 GB' ($long-and$row.lines-eq1-and($row|ConvertTo-Json -Depth 3)-match"`"metaBytes`": $($past+8),")
+    # WS-056: a pass leaves out model-call .record files and does not log a source deleted while the pass ran.
+    $cp=Join-Path $t 'cp';$proj=Join-Path $cp 'C--x-GitHub-ORVION-Workbench';[void][IO.Directory]::CreateDirectory("$proj\s1\subagents\model-calls")
+    Write-Bytes "$proj\s1.jsonl" "{`"n`":1}`n";Write-Bytes "$proj\s1\subagents\model-calls\calls.jsonl.record" 'telemetry';Write-Bytes "$proj\s1\gone.txt" 'vanishes'
+    $ClaudeProjects=$cp;$CodexSessions=Join-Path $t 'no-codex';$script:failures=0
+    $realCopy=${function:Copy-Grown};function Copy-Grown($From,$To){if($From-like'*gone.txt'){Remove-Item -LiteralPath $From};& $realCopy $From $To}
+    try{Invoke-Pass}finally{${function:Copy-Grown}=$realCopy}
+    $arch=Join-Path $raw 'claude\C--x-GitHub-ORVION-Workbench'
+    Assert-That 'a pass skips .record files and a vanished source is not an error' ((Test-Path "$arch\s1.jsonl")-and!(Test-Path "$arch\s1\subagents\model-calls\calls.jsonl.record")-and!$script:failures-and!(Test-Path $errLog))
     Assert-That 'every read size comes from Get-Chunk' ((Get-Chunk 1MB 5GB)-eq1MB-and(Get-Chunk 4096 7)-eq7-and[regex]::Matches([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Sync-Sessions.ps1')),'\[Math\]::Min\(').Count-eq1)
 }finally{$null=Remove-OrvionOwnedTree -Path $t -AllowedRoots @([IO.Path]::GetTempPath())}
 if($fail){throw "SYNC_SELFCHECK_FAILED $fail"};'SYNC_SELFCHECK PASS'

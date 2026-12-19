@@ -437,14 +437,16 @@ OneDrive\ORVION-Recovery; no key is created. Backup-Workspace keeps the last 7 p
 older package that an active file names until it is no longer named (orvion-backup-20261026T201821Z.7z, the Lift's
 restore package, until the Lift); after each verified package it deletes the other older ones through Organize -Clean
 (slice S7). The secret scan identifies findings by path and rule name only, never by value, and cannot see history
-inside bundles; the package carries data/, with the raw transcripts of the last 60 days verbatim. After any Windows
-reinstall, the GitHub CLI OAuth authorization of both accounts is revoked (docs/RECOVERY.md). Not packaged:
-GitHub\Marketing-MCP (not a repository; it holds credentials) and transcripts that are not ORVION's; no unrelated file
-is moved or deleted. The production daily backup task runs with a 60-minute limit.
+inside bundles; the package carries data/, with the raw transcripts of the last 60 days: every conversation line byte
+for byte, without harness telemetry lines (data-flow-records, api-request, api-request-blob, api-request-shape) or
+model-call .record files, which the sessions archive also leaves out (WS-056). After any Windows reinstall, the GitHub
+CLI OAuth authorization of both accounts is revoked (docs/RECOVERY.md). Not packaged: GitHub\Marketing-MCP (not a
+repository; it holds credentials) and transcripts that are not ORVION's; no unrelated file is moved or deleted. The
+production daily backup task runs with a 60-minute limit.
 
 Scope: Backup-Workspace, Restore-Workspace, Restore-ORVION and the daily backup task.
 Why: the owner chose a simple unencrypted package over key custody, kept small inside the free OneDrive plan.
-Changed: 2026-11-01
+Changed: 2026-12-19
 History: D5, D6, D10, D11, D13, D26, D78, D79, D103, D104
 
 ## DEC-28 Guards and self-updating files

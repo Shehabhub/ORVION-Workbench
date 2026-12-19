@@ -2,7 +2,10 @@
 #   repos\<name>.bundle   every ref and commit, including unpushed candidates and pending-tail branches
 #   repos\<name>\         ignored receipts (.orvion-local-certification.json, .orvion-certifications\), .claude\settings*.json,
 #                         local git config (identity, remote, per-account credential pin: commands only, never tokens), HEAD
-#   owner-tools\          the data root, ORVION-Workbench\data (sessions archive, events journal, work) minus work\sandboxes
+#   owner-tools\          the data root, ORVION-Workbench\data (sessions archive, events journal, work) minus work\sandboxes;
+#                         the sessions archive goes in slim (WS-056, DEC-27): every sessions\raw *.jsonl line is copied
+#                         byte for byte except harness telemetry lines (Copy-Slim's four types), and model-call *.record
+#                         files are left out. Conversation, tool calls and tool results are kept whole.
 #                         with -Package, first records\machine\inventory-<UTC date>: the A1 machine inventory (WS-053)
 #   claude\               user settings, statusline, keybindings, hooks\, own skills\ (not the cloud-synced skills\synced), the
 #                         local-marketplace\ plugins (the usage meter; no generated types or node_modules) (WS-047);
@@ -278,7 +281,52 @@ $out=Join-Path $Destination ("orvion-backup-"+[DateTime]::UtcNow.ToString('yyyyM
 }
 if(Test-Path $out){throw "exists: $out"};New-Item -ItemType Directory $out|Out-Null
 try{
-function Copy-Tree([string]$From,[string]$To,[scriptblock]$Skip={$false}){
+# WS-056: harness telemetry is most of the archive's bytes and none of its conversation. A line is dropped only when it
+# starts with one of these exact type prefixes (each ends in a quote, so none is a prefix of another); any other line,
+# including an unfinished last line, is copied byte for byte. Returns dropped lines, dropped bytes and kept bytes.
+function Copy-Slim([string]$From,[string]$To){
+    if(!('OrvionSlimCopy'-as[type])){Add-Type -TypeDefinition @'
+using System; using System.IO; using System.Text;
+public static class OrvionSlimCopy {
+    static readonly byte[][] Drop = {
+        Encoding.ASCII.GetBytes("{\"type\":\"data-flow-records\""), Encoding.ASCII.GetBytes("{\"type\":\"api-request\""),
+        Encoding.ASCII.GetBytes("{\"type\":\"api-request-blob\""), Encoding.ASCII.GetBytes("{\"type\":\"api-request-shape\"")};
+    public static long[] Copy(string from, string to) {
+        long lines = 0, dropped = 0, kept = 0; byte[] head = new byte[64]; int h = 0, state = 0; // 0 head, 1 keep, 2 drop
+        byte[] buf = new byte[1 << 20]; int n;
+        using (var src = new FileStream(from, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16))
+        using (var dst = new FileStream(to, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20)) {
+            while ((n = src.Read(buf, 0, buf.Length)) > 0) {
+                int i = 0;
+                while (i < n) {
+                    if (state == 0) {
+                        byte b = buf[i++]; head[h++] = b;
+                        if (b == (byte)'\n') { dst.Write(head, 0, h); kept += h; h = 0; continue; }
+                        bool open = false, full = false;
+                        foreach (var p in Drop) {
+                            if (h > p.Length) continue;
+                            bool same = true; for (int k = 0; k < h; k++) if (head[k] != p[k]) { same = false; break; }
+                            if (same) { if (h == p.Length) full = true; else open = true; }
+                        }
+                        if (full) { lines++; dropped += h; h = 0; state = 2; }
+                        else if (!open) { dst.Write(head, 0, h); kept += h; h = 0; state = 1; }
+                    } else {
+                        int e = Array.IndexOf(buf, (byte)'\n', i, n - i); int end = e < 0 ? n : e + 1;
+                        if (state == 1) { dst.Write(buf, i, end - i); kept += end - i; } else dropped += end - i;
+                        i = end; if (e >= 0) state = 0;
+                    }
+                }
+            }
+            if (h > 0) { dst.Write(head, 0, h); kept += h; }
+        }
+        return new long[] { lines, dropped, kept };
+    }
+}
+'@}
+    [OrvionSlimCopy]::Copy($From,$To)
+}
+
+function Copy-Tree([string]$From,[string]$To,[scriptblock]$Skip={$false},[scriptblock]$Slim={$false}){
     if(!(Test-Path -LiteralPath $From)){return}
     $src=(Get-Item -LiteralPath $From).FullName
     # Empty memory directories still identify projects that need junctions after recovery.
@@ -294,6 +342,7 @@ function Copy-Tree([string]$From,[string]$To,[scriptblock]$Skip={$false}){
         $rel=if($f.FullName-eq$src){$f.Name}else{$f.FullName.Substring($src.Length+1)}
         if(& $Skip $rel){continue}
         $d=Join-Path $To $rel;New-Item -ItemType Directory -Path (Split-Path $d -Parent) -Force|Out-Null
+        if(& $Slim $rel){$r=Copy-Slim $f.FullName $d;$script:slim[0]+=$r[0];$script:slim[1]+=$r[1];$script:slim[2]+=$r[2];continue}
         $in=[IO.File]::Open($f.FullName,'Open','Read','ReadWrite,Delete');try{$o=[IO.File]::Create($d);try{$in.CopyTo($o)}finally{$o.Close()}}finally{$in.Close()}
     }
 }
@@ -366,7 +415,9 @@ if($workbenchPresent){
 }
 if($Package-and@(Get-ChildItem -LiteralPath (Join-Path $ownerTools 'work\sandboxes') -Recurse -File -Force -ErrorAction SilentlyContinue).Count){throw 'PACKAGE_OWNER_SANDBOXES_NOT_PRESERVED: work\sandboxes holds files; capture or remove them first'}
 if($Package){Save-MachineInventory $ownerTools}
-Copy-Tree $ownerTools (Join-Path $out 'owner-tools') {param($rel)$rel-like'work\sandboxes\*'}
+$script:slim=[long[]](0,0,0);$script:slimSkipped=[long[]](0,0)
+Copy-Tree $ownerTools (Join-Path $out 'owner-tools') {param($rel)if($rel-like'work\sandboxes\*'){return $true};if($rel-like'sessions\raw\*.record'){$script:slimSkipped[0]++;$script:slimSkipped[1]+=(Get-Item -LiteralPath (Join-Path $ownerTools $rel)).Length;return $true};$false} {param($rel)$rel-like'sessions\raw\*.jsonl'}
+"SLIM: sessions archive without $($script:slim[0]) telemetry lines ($([math]::Round($script:slim[1]/1MB,1)) MB) and $($script:slimSkipped[0]) .record files ($([math]::Round($script:slimSkipped[1]/1MB,1)) MB); $([math]::Round($script:slim[2]/1MB,1)) MB of session lines kept byte for byte"
 Copy-Tree "$env:USERPROFILE\.claude\settings.json" (Join-Path $out 'claude')
 Copy-Tree "$env:USERPROFILE\.claude\statusline.ps1" (Join-Path $out 'claude')
 # WS-047: the owner's own Claude configuration. Restore copies only what is absent; Restore-ORVION

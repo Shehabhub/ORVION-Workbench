@@ -658,6 +658,11 @@ try{
     # Selective package v1: a present Workbench requires the one journal and sessions archive in the data root.
     $journal=Join-Path $data 'events\events.jsonl';[void][IO.Directory]::CreateDirectory((Split-Path $journal -Parent));[IO.File]::WriteAllText($journal,"{`"fixture`":`"journal`"}`n")
     $session=Join-Path $data 'sessions\raw\s.jsonl';[void][IO.Directory]::CreateDirectory((Split-Path $session -Parent));[IO.File]::WriteAllText($session,'fixture session')
+    # WS-056 slim archive: telemetry lines and .record files stay out; every other line, blank and partial ones too, byte for byte.
+    $slim=Join-Path $data 'sessions\raw\claude\p\t.jsonl';[void][IO.Directory]::CreateDirectory((Split-Path $slim -Parent))
+    $slimKept="{`"type`":`"user`",`"text`":`"hi`"}`n{`"type`":`"api-request-route`"}`n`n{`"type`": `"api-request`"}`n{`"type`":`"assistant`",`"partial"
+    [IO.File]::WriteAllText($slim,"{`"type`":`"data-flow-records`",`"a`":1}`n{`"type`":`"user`",`"text`":`"hi`"}`n{`"type`":`"api-request`",`"b`":2}`n{`"type`":`"api-request-route`"}`n{`"type`":`"api-request-blob`"}`n`n{`"type`":`"api-request-shape`"}`n{`"type`": `"api-request`"}`n{`"type`":`"assistant`",`"partial")
+    $slimRecord=Join-Path $data 'sessions\raw\claude\p\t\subagents\model-calls\calls.jsonl.record';[void][IO.Directory]::CreateDirectory((Split-Path $slimRecord -Parent));[IO.File]::WriteAllText($slimRecord,'telemetry')
     $wb=Join-Path $gh 'ORVION-Workbench';$trusted=Join-Path $gh 'ORVION-Workbench-trusted-main'
     foreach($repo in $wb,$trusted){
         & git clone -q $remote $repo 2>&1|Out-Null;if($LASTEXITCODE){throw 'WB_FIXTURE_CLONE_FAILED'}
@@ -870,6 +875,7 @@ try{
         Assert-That 'package restore leaves no plaintext staging and rebuilds the exact source HEAD' (@(Get-ChildItem (Join-Path $pkgTemp 'tmp') -Force).Count-eq0-and(& git -C "$pkgTarget/ORVION-Workbench" rev-parse HEAD)-ceq(& git -C $wb rev-parse HEAD))
         Assert-That 'a ref-less detached trusted clone round trips at its exact HEAD' ((& git -C "$pkgTarget/ORVION-Workbench-trusted-main" rev-parse HEAD)-ceq(& git -C $trusted rev-parse HEAD)-and(& git -C "$pkgTarget/ORVION-Workbench-trusted-main" rev-parse --abbrev-ref HEAD)-ceq'HEAD'-and@(& git -C "$pkgTarget/ORVION-Workbench-trusted-main" for-each-ref).Count-eq0)
         Assert-That 'journal and sessions come from the data root and restore into ORVION-Workbench\data' ([IO.File]::ReadAllText("$pkgTarget/ORVION-Workbench/data/events/events.jsonl")-ceq[Text.Encoding]::UTF8.GetString($journalBytes)-and[IO.File]::ReadAllText("$pkgTarget/ORVION-Workbench/data/sessions/raw/s.jsonl")-ceq'fixture session')
+        Assert-That 'the package keeps session lines byte for byte without telemetry lines or .record files (WS-056)' ([IO.File]::ReadAllText("$pkgTarget/ORVION-Workbench/data/sessions/raw/claude/p/t.jsonl")-ceq$slimKept-and!(Test-Path -LiteralPath "$pkgTarget/ORVION-Workbench/data/sessions/raw/claude/p/t/subagents/model-calls/calls.jsonl.record"))
         Assert-That 'new package does not recreate legacy destinations' (!(Test-Path $pkgDocs)-and!(Test-Path "$pkgTarget/ORVION-Recovery-Inputs"))
     }finally{$env:WORKBENCH_TEMP_ROOT=$savedPackageTemporaryRoot;$env:TEMP=$savedTemp;$env:TMP=$savedTmp}
 }finally{

@@ -7,7 +7,8 @@
 # in the archive; only Organize -Clean's retention tier does, past 60 days, and the session keeps its row with an empty raw
 # path (Claude Code deletes its own transcripts after cleanupPeriodDays, default 30). A pass killed mid-append
 # leaves a partial line that the next pass completes. A file that fails is logged to work\sync-errors.log and skipped;
-# it never stops the others (Hunt.ps1 reports the log). Exit 3: any preservation/index failure, including earlier follow passes.
+# it never stops the others (Hunt.ps1 reports the log). Not archived (WS-056): Claude Code's model-call *.record files
+# (harness telemetry, most of the bytes, no conversation), and a source deleted during the pass is skipped, not an error. Exit 3: any preservation/index failure, including earlier follow passes.
 #   (default)  one pass, then the index
 #   -Follow    a pass every -IntervalSeconds while any Claude Code or Codex process runs, the index every -IndexMinutes,
 #              a final pass when none is left: no session depends on its shutdown hook
@@ -231,7 +232,8 @@ function Invoke-Pass{
     $script:copied=0
     if(Test-Path $ClaudeProjects){foreach($p in Get-ChildItem $ClaudeProjects -Directory|Where-Object Name -match $workspace){
         foreach($f in Get-ChildItem $p.FullName -Recurse -File){
-            try{if(Copy-Grown $f.FullName (Join-Path $raw "claude\$($p.Name)$($f.FullName.Substring($p.FullName.Length))")){$script:copied++}}catch{Write-SyncError $f.FullName $_}
+            if($f.Name-like'*.record'){continue}
+            try{if(Copy-Grown $f.FullName (Join-Path $raw "claude\$($p.Name)$($f.FullName.Substring($p.FullName.Length))")){$script:copied++}}catch{if(Test-Path -LiteralPath $f.FullName){Write-SyncError $f.FullName $_}}
         }
     }}
     if(Test-Path $CodexSessions){foreach($f in Get-ChildItem $CodexSessions -Recurse -File -Filter *.jsonl){
@@ -242,7 +244,7 @@ function Invoke-Pass{
             # C:\cx\CRM-<task> and C:\cx\repo are not. Keep this selector unchanged when naming clones.
             if($first-notmatch'"cwd":"[^"]*(Documents\\\\GitHub\\\\(CRM|ORVION)|ORVION)'){continue}
             if(Copy-Grown $f.FullName (Join-Path $raw "codex$($f.FullName.Substring($CodexSessions.Length))")){$script:copied++}
-        }catch{Write-SyncError $f.FullName $_}
+        }catch{if(Test-Path -LiteralPath $f.FullName){Write-SyncError $f.FullName $_}}
     }}
     # The index lists what the ARCHIVE holds, never the sources: Claude Code deletes a source after 30 days, and the
     # session must stay findable. Copies set aside (.replaced-<UTC>, older .<UTC>) are not separate sessions.
